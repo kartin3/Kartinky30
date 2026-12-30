@@ -760,9 +760,19 @@ sb.auth.getSession().then(({data})=>recovering?authUI('new'):data.session?enter(
 .un{color:var(--muted);font-size:.75em;font-weight:400;margin-right:6px}
 .dots::after{content:'•••';letter-spacing:2px;animation:blink 1s steps(2) infinite}
 .gifs img{cursor:pointer}
-#callbox{position:fixed;right:12px;bottom:80px;z-index:40;width:min(360px,calc(100vw - 24px));padding:12px;background:var(--panel);text-align:center;display:flex;flex-direction:column;gap:8px}
-#callbox video{width:100%;border-radius:10px;background:#000}#callbox #lv{width:110px;align-self:flex-end}
-#callbox.audio video{height:1px;opacity:0}
+#callbox{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;gap:12px;padding:12px;background:#000;color:#f2f3f5}
+#chead{display:flex;gap:10px;align-items:center}#cst{color:#b5bac1;font-size:.85em;flex:1}
+#stage{flex:1;min-height:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));grid-auto-rows:minmax(0,1fr)}
+.tile{position:relative;display:grid;place-items:center;min-height:0;overflow:hidden;background:#2b2d31;border:3px solid transparent;border-radius:10px;cursor:pointer}
+.tile[hidden],.tile video[hidden]{display:none}.tile.talk{border-color:#23a55a}
+.tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.tile .av{width:80px;height:80px;font-size:34px}.tile small{position:absolute;left:8px;bottom:8px;background:#000a;padding:2px 8px;border-radius:6px}
+#stage.focus .tile:not(.big){display:none}
+#cbt{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+#cbt button{min-width:64px;padding:10px 14px;border-radius:28px;background:#2b2d31;color:#f2f3f5;font-size:1.25em;line-height:1.2}
+#cbt button span{display:block;font-size:.55em}#cbt button.act{background:#f2f3f5;color:#111}
+#cbt button.red{background:#da373c;color:#fff}#cbt button.green{background:#248046;color:#fff}
+#callbox.mini{inset:auto 12px 80px auto;width:min(360px,calc(100vw - 24px));height:320px;border-radius:12px}.mini .tile .av{width:44px;height:44px;font-size:20px}.mini #cbt button{min-width:0;padding:6px 10px;font-size:1em}.mini #cbt span{display:none}
 #gpop{display:flex;flex-direction:column;gap:8px;padding:10px;margin-bottom:6px;background:var(--panel2);border-radius:var(--radius);animation:gup .2s ease-out}
 .gtop{display:flex;gap:6px}.gtop input{flex:1;min-width:0}
 #gpop .gifs{height:min(320px,40vh);overflow-y:auto;overscroll-behavior:contain;align-content:start}
@@ -831,45 +841,77 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='pwform'
 /* one-to-one voice and video calls */
 let call=null;
 const signal=async(to,m)=>{const c=sb.channel('call-'+to);await c.send({type:'broadcast',event:'sig',payload:{...m,from:uid}});sb.removeChannel(c)};
-const box=(id,status,buttons,video)=>{let el=$('#callbox');if(!el){el=document.createElement('div');el.id='callbox';el.className='panel';el.innerHTML='<b></b><span id="cst"></span><video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div id="cbt"></div>';document.body.append(el)}
- el.classList.toggle('audio',!video);el.querySelector('b').textContent=who(id).name;$('#cst').textContent=status;$('#cbt').innerHTML=buttons};
-let noiseOn=ls.get('jam.noise',true);
-const noiseLabel=()=>'Noise Suppression: '+(noiseOn?'on':'off');
-const live=v=>b('callmute','','Mute')+' '+b('callnoise','',noiseLabel())+' '+(v?b('callcam','','Camera off')+' ':'')+b('callend','','Hang up');
-const end=(notify=true)=>{if(!call)return;if(notify)signal(call.peer,{t:'end',id:call.id});clearInterval(call.ring);clearTimeout(call.wait);call.stream?.getTracks().forEach(t=>t.stop());call.mic?.close();call.pc?.close();call=null;$('#callbox')?.remove()};
+const btn=(a,icon,label,cls='')=>`<button type="button" data-a="${a}" class="${cls}" aria-label="${label}" title="${label}">${icon}<span>${label}</span></button>`;
+const tile=(k,person,label)=>`<div class="tile" id="t-${k}" data-a="callfocus">${person?avatar(person):''}<video autoplay playsinline muted hidden></video><small>${esc(label)}</small></div>`;
+const box=(id,status,incoming)=>{let el=$('#callbox');if(!el){el=document.createElement('div');el.id='callbox';const n=who(id).name;
+ el.innerHTML=`<div id="chead"><b>${esc(n)}</b><span id="cst"></span><button type="button" class="ic" data-a="callmin" title="Shrink or expand" aria-label="Shrink or expand">⤢</button></div><div id="stage">${tile('me',profile,'You')}${tile('them',who(id),n)}${tile('myscreen',null,'Your screen')}${tile('screen',null,n+'’s screen')}</div><audio id="ra" autoplay></audio><div id="cbt"></div>`;document.body.append(el);$('#t-myscreen').hidden=$('#t-screen').hidden=true}
+ $('#cst').textContent=status;$('#cbt').innerHTML=incoming?btn('callans','📞','Answer','green')+btn('callend','✖','Decline','red'):'';if(!incoming)controls()};
+const controls=()=>{const c=call;if(!c||!$('#cbt'))return;$('#cbt').innerHTML=
+ btn('callmute',c.muted?'🔇':'🎙️',c.muted?'Unmute':'Mute',c.muted?'red':'')+
+ btn('calldeaf','🎧',c.deaf?'Undeafen':'Deafen',c.deaf?'red':'')+
+ btn('callcam','📷',c.cam?'Camera off':'Camera on',c.cam?'act':'')+
+ (navigator.mediaDevices.getDisplayMedia?btn('callshare','🖥️',c.screen?'Stop sharing':'Share screen',c.screen?'act':''):'')+
+ btn('callnoise','✨',c.noNoise?'Noise Suppression unavailable':noiseLabel(),noiseOn&&!c.noNoise?'act':'')+
+ btn('callend','📞','Hang up','red')};
+const show=(k,track)=>{const v=$(`#t-${k} video`);if(!v)return;v.hidden=!track;if(track&&v.srcObject?.getTracks()[0]!==track)v.srcObject=new MediaStream([track])};
+// Update the tiles and tell the other side what is switched on
+const sync=()=>{const c=call;if(!c||!$('#callbox'))return;
+ show('me',c.cam);show('myscreen',c.screen);$('#t-myscreen').hidden=!c.screen;
+ const r=c.remote||{};show('them',r.cam&&c.tracks?.[1]);show('screen',r.screen&&c.tracks?.[2]);$('#t-screen').hidden=!r.screen;
+ $('#t-me small').textContent=c.muted?'You 🔇':'You';$('#t-them small').textContent=who(c.peer).name+(r.muted?' 🔇':'');
+ if(!document.querySelector('#stage .big:not([hidden])'))$('#stage').classList.remove('focus');
+ if(c.dc?.readyState==='open')c.dc.send(JSON.stringify({cam:!!c.cam,screen:!!c.screen,muted:!!c.muted}));controls()};
+const end=(notify=true)=>{if(!call)return;if(notify)signal(call.peer,{t:'end',id:call.id});clearInterval(call.ring);clearInterval(call.meter);clearTimeout(call.wait);[call.cam,call.screen].forEach(t=>t?.stop());call.stream?.getTracks().forEach(t=>t.stop());call.mic?.close();call.pc?.close();call=null;$('#callbox')?.remove()};
 async function connect(c){
  // noise-suppression.js is missing when this file is opened straight from disk
  const mic=window.JamNoise?await JamNoise.open({video:c.video,suppress:noiseOn}):null;
  c.stream=mic?mic.stream:await navigator.mediaDevices.getUserMedia({audio:true,video:c.video});
  if(call!==c){mic?mic.close():c.stream.getTracks().forEach(t=>t.stop());throw 0}
- c.mic=mic;
- if(!mic?.available)noiseUnavailable();
- else mic.set(noiseOn).catch(noiseFailed); // the button may have been pressed while connecting
- c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
- c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
- c.pc.ontrack=e=>{$('#rv').srcObject=e.streams[0]};
- c.pc.onconnectionstatechange=()=>{const s=c.pc.connectionState;if(s==='connected')$('#cst').textContent='Connected';if(s==='failed'){toast('The call could not connect on this network');end()}};
+ c.mic=mic;c.noNoise=!mic?.available;mic?.set(noiseOn).catch(noiseFailed);
+ const audio=c.stream.getAudioTracks()[0];audio.enabled=!c.muted;c.cam=c.stream.getVideoTracks()[0]||null;
+ const pc=c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+ c.tracks=[];
+ pc.ontrack=e=>{const i=pc.getTransceivers().indexOf(e.transceiver);c.tracks[i]=e.track;if(i===0)$('#ra').srcObject=new MediaStream([e.track]);sync()};
+ c.dc=pc.createDataChannel('state',{negotiated:true,id:0});c.dc.onopen=sync;c.dc.onmessage=e=>{c.remote=JSON.parse(e.data);show('them',null);show('screen',null);const r=c.remote;if(call!==c)return;show('them',r.cam&&c.tracks[1]);show('screen',r.screen&&c.tracks[2]);$('#t-screen').hidden=!r.screen;$('#t-them small').textContent=who(c.peer).name+(r.muted?' 🔇':'')};
+ // Three fixed slots (voice, camera, screen) so switching video never needs renegotiation
+ const send=[audio,c.cam,null];
+ if(c.offer){await pc.setRemoteDescription(c.offer);await Promise.all(pc.getTransceivers().map((t,i)=>{t.direction='sendrecv';return t.sender.replaceTrack(send[i])}))}
+ else send.forEach((t,i)=>pc.addTransceiver(t||'video',{direction:'sendrecv'}));
+ // Green ring around whoever is talking
+ c.meter=setInterval(async()=>{const stats=await pc.getStats();let me=0,them=0;stats.forEach(s=>{if(s.kind!=='audio')return;if(s.type==='media-source')me=s.audioLevel;if(s.type==='inbound-rtp')them=s.audioLevel});if(call!==c)return;$('#t-me').classList.toggle('talk',!c.muted&&me>.02);$('#t-them').classList.toggle('talk',them>.02)},250);
+ pc.onconnectionstatechange=()=>{const s=pc.connectionState;if(s==='connected')$('#cst').textContent='Connected';if(s==='failed'){toast('The call could not connect on this network');end()}};
+ sync();
 }
 const describe=async(pc,d)=>{await pc.setLocalDescription(d);await new Promise(r=>{if(pc.iceGatheringState==='complete')return r();pc.addEventListener('icegatheringstatechange',()=>pc.iceGatheringState==='complete'&&r());setTimeout(r,3000)});return pc.localDescription.toJSON()};
 const fail=c=>e=>{if(call!==c)return;toast(e?.name==='NotAllowedError'?'Allow the microphone or camera to call':'Could not start the call');end()};
 async function start_(video){
  const id=chan().person;if(!id||!contacts().includes(id))return toast('Open a friend’s direct message to call them');
  if(call)return toast('You are already in a call');
- const c=call={peer:id,video,id:rid()};box(id,'Calling…',live(video),video);
- try{await connect(c);$('#lv').srcObject=c.stream;const sdp=await describe(c.pc,await c.pc.createOffer());if(call!==c)return;await signal(id,{t:'offer',sdp,video,id:c.id});c.wait=setTimeout(()=>{if(call===c){toast('No answer');end()}},40000)}catch(e){fail(c)(e)}
+ const c=call={peer:id,video,id:rid()};box(id,'Calling…');
+ try{await connect(c);const sdp=await describe(c.pc,await c.pc.createOffer());if(call!==c)return;await signal(id,{t:'offer',sdp,video,id:c.id});c.wait=setTimeout(()=>{if(call===c){toast('No answer');end()}},40000)}catch(e){fail(c)(e)}
 }
 A.vcall=()=>start_(false);A.vidcall=()=>start_(true);
-A.callans=async()=>{const c=call;if(!c)return;clearInterval(c.ring);clearTimeout(c.wait);box(c.peer,'Connecting…',live(c.video),c.video);
- try{await connect(c);$('#lv').srcObject=c.stream;await c.pc.setRemoteDescription(c.offer);const sdp=await describe(c.pc,await c.pc.createAnswer());if(call===c)signal(c.peer,{t:'answer',sdp,id:c.id})}catch(e){fail(c)(e)}};
+A.callans=async()=>{const c=call;if(!c)return;clearInterval(c.ring);clearTimeout(c.wait);box(c.peer,'Connecting…');
+ try{await connect(c);const sdp=await describe(c.pc,await c.pc.createAnswer());if(call===c)signal(c.peer,{t:'answer',sdp,id:c.id})}catch(e){fail(c)(e)}};
 A.callend=()=>end();
-const noiseUnavailable=()=>{const el=$('#callbox [data-a=callnoise]');if(el){el.textContent='Noise Suppression unavailable';el.disabled=true}};
 const noiseFailed=()=>toast('The microphone stopped. Hang up and call again.');
-A.callnoise=(_,el)=>{noiseOn=!noiseOn;ls.set('jam.noise',noiseOn);el.textContent=noiseLabel();call?.mic?.set(noiseOn).catch(noiseFailed)};
-const flip=(kind,el,off,on)=>{const t=call?.stream?.getTracks().find(x=>x.kind===kind);if(t){t.enabled=!t.enabled;el.textContent=t.enabled?off:on}};
-A.callmute=(_,el)=>flip('audio',el,'Mute','Unmute');A.callcam=(_,el)=>flip('video',el,'Camera off','Camera on');
+A.callnoise=()=>{if(call?.noNoise)return;noiseOn=!noiseOn;ls.set('jam.noise',noiseOn);controls();call?.mic?.set(noiseOn).catch(noiseFailed)};
+A.callmute=()=>{const c=call;if(!c)return;c.muted=!c.muted;if(!c.muted)A.undeaf();const t=c.stream?.getAudioTracks()[0];if(t)t.enabled=!c.muted;sync()};
+A.undeaf=()=>{call.deaf=false;$('#ra').muted=false};
+A.calldeaf=()=>{const c=call;if(!c)return;if(c.deaf){A.undeaf();c.muted=c.wasMuted}else{c.wasMuted=c.muted;c.deaf=c.muted=true;$('#ra').muted=true}const t=c.stream?.getAudioTracks()[0];if(t)t.enabled=!c.muted;sync()};
+// kind is 'cam' (slot 1) or 'screen' (slot 2)
+const video=async(kind,slot)=>{const c=call;if(!c?.pc||c.busy)return;const sender=c.pc.getTransceivers()[slot]?.sender;if(!sender)return toast('Your friend needs to reload the site');c.busy=true;
+ try{let t=c[kind];
+  if(t){t.stop();c[kind]=null;await sender.replaceTrack(null)}
+  else{const m=navigator.mediaDevices;t=(await(kind==='cam'?m.getUserMedia({video:true}):m.getDisplayMedia({video:true}))).getVideoTracks()[0];
+   if(call!==c)return t.stop();c[kind]=t;t.onended=()=>{if(c[kind]===t){c[kind]=null;sender.replaceTrack(null);sync()}};await sender.replaceTrack(t)}
+ }catch(e){if(e.name!=='NotAllowedError')toast(kind==='cam'?'Could not start the camera':'Could not share the screen')}finally{c.busy=false;sync()}};
+A.callcam=()=>video('cam',1);A.callshare=()=>video('screen',2);
+A.callmin=()=>$('#callbox').classList.toggle('mini');
+A.callfocus=(_,el)=>{const on=!el.classList.contains('big');document.querySelectorAll('#stage .tile').forEach(t=>t.classList.remove('big'));el.classList.toggle('big',on);$('#stage').classList.toggle('focus',on)};
 sb.channel('call-'+uid).on('broadcast',{event:'sig'},({payload:m})=>{
  if(m.t==='offer'){if(!contacts().includes(m.from))return;if(call)return signal(m.from,{t:'end',id:m.id});
-  const c=call={peer:m.from,id:m.id,video:!!m.video,offer:m.sdp};box(m.from,m.video?'Incoming video call':'Incoming voice call',b('callans','','Answer')+' '+b('callend','','Decline'),c.video);beep('recv');c.ring=setInterval(()=>beep('recv'),1500);c.wait=setTimeout(()=>{if(call===c)end(false)},40000)}
+  const c=call={peer:m.from,id:m.id,video:!!m.video,offer:m.sdp};box(m.from,m.video?'Incoming video call':'Incoming voice call',true);beep('recv');c.ring=setInterval(()=>beep('recv'),1500);c.wait=setTimeout(()=>{if(call===c)end(false)},40000)}
  else if(call&&m.from===call.peer&&m.id===call.id){if(m.t==='end'){toast('Call ended');end(false)}else if(m.t==='answer'){clearTimeout(call.wait);call.pc?.setRemoteDescription(m.sdp).catch(fail(call))}}
 }).subscribe();
 addEventListener('pagehide',()=>end());
