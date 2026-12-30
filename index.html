@@ -833,11 +833,18 @@ let call=null;
 const signal=async(to,m)=>{const c=sb.channel('call-'+to);await c.send({type:'broadcast',event:'sig',payload:{...m,from:uid}});sb.removeChannel(c)};
 const box=(id,status,buttons,video)=>{let el=$('#callbox');if(!el){el=document.createElement('div');el.id='callbox';el.className='panel';el.innerHTML='<b></b><span id="cst"></span><video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div id="cbt"></div>';document.body.append(el)}
  el.classList.toggle('audio',!video);el.querySelector('b').textContent=who(id).name;$('#cst').textContent=status;$('#cbt').innerHTML=buttons};
-const live=v=>b('callmute','','Mute')+' '+(v?b('callcam','','Camera off')+' ':'')+b('callend','','Hang up');
-const end=(notify=true)=>{if(!call)return;if(notify)signal(call.peer,{t:'end',id:call.id});clearInterval(call.ring);clearTimeout(call.wait);call.stream?.getTracks().forEach(t=>t.stop());call.pc?.close();call=null;$('#callbox')?.remove()};
+let noiseOn=ls.get('jam.noise',true);
+const noiseLabel=()=>'Noise Suppression: '+(noiseOn?'on':'off');
+const live=v=>b('callmute','','Mute')+' '+b('callnoise','',noiseLabel())+' '+(v?b('callcam','','Camera off')+' ':'')+b('callend','','Hang up');
+const end=(notify=true)=>{if(!call)return;if(notify)signal(call.peer,{t:'end',id:call.id});clearInterval(call.ring);clearTimeout(call.wait);call.stream?.getTracks().forEach(t=>t.stop());call.mic?.close();call.pc?.close();call=null;$('#callbox')?.remove()};
 async function connect(c){
- c.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.video});
- if(call!==c){c.stream.getTracks().forEach(t=>t.stop());throw 0}
+ // noise-suppression.js is missing when this file is opened straight from disk
+ const mic=window.JamNoise?await JamNoise.open({video:c.video,suppress:noiseOn}):null;
+ c.stream=mic?mic.stream:await navigator.mediaDevices.getUserMedia({audio:true,video:c.video});
+ if(call!==c){mic?mic.close():c.stream.getTracks().forEach(t=>t.stop());throw 0}
+ c.mic=mic;
+ if(!mic?.available)noiseUnavailable();
+ else mic.set(noiseOn).catch(noiseFailed); // the button may have been pressed while connecting
  c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
  c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
  c.pc.ontrack=e=>{$('#rv').srcObject=e.streams[0]};
@@ -855,6 +862,9 @@ A.vcall=()=>start_(false);A.vidcall=()=>start_(true);
 A.callans=async()=>{const c=call;if(!c)return;clearInterval(c.ring);clearTimeout(c.wait);box(c.peer,'Connecting…',live(c.video),c.video);
  try{await connect(c);$('#lv').srcObject=c.stream;await c.pc.setRemoteDescription(c.offer);const sdp=await describe(c.pc,await c.pc.createAnswer());if(call===c)signal(c.peer,{t:'answer',sdp,id:c.id})}catch(e){fail(c)(e)}};
 A.callend=()=>end();
+const noiseUnavailable=()=>{const el=$('#callbox [data-a=callnoise]');if(el){el.textContent='Noise Suppression unavailable';el.disabled=true}};
+const noiseFailed=()=>toast('The microphone stopped. Hang up and call again.');
+A.callnoise=(_,el)=>{noiseOn=!noiseOn;ls.set('jam.noise',noiseOn);el.textContent=noiseLabel();call?.mic?.set(noiseOn).catch(noiseFailed)};
 const flip=(kind,el,off,on)=>{const t=call?.stream?.getTracks().find(x=>x.kind===kind);if(t){t.enabled=!t.enabled;el.textContent=t.enabled?off:on}};
 A.callmute=(_,el)=>flip('audio',el,'Mute','Unmute');A.callcam=(_,el)=>flip('video',el,'Camera off','Camera on');
 sb.channel('call-'+uid).on('broadcast',{event:'sig'},({payload:m})=>{
@@ -868,5 +878,6 @@ renderAll();
 /* lets the browser offer to save the password */
 window.savePw=(id,password)=>{if(window.PasswordCredential)navigator.credentials.store(new PasswordCredential({id,password})).catch(()=>{})};
 </script>
+<script type="module" src="noise-suppression.js"></script>
 </body>
 </html>
