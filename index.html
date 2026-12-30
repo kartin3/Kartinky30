@@ -297,7 +297,10 @@ const chan=()=>{const s=server();return s.channels?.find(c=>c.id===cur.c)||s.cha
 const mpath=()=>cur.s==='@'?`rooms/${chan().id}/msgs`:`rooms/${server().id}-${chan().id}/msgs`;
 const who=id=>id===uid?profile:(members[id]||{name:nameOf(id)||'Someone',av:'👤'});
 const imgSrc=v=>typeof v!=='string'?'':/^https:\/\/(media\d*|i)\.giphy\.com\/[\w\-.\/?=&%~+]+$/.test(v)?v:/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/]+=*$/.test(v)?v:/^[\w-]{6,100}$/.test(v)?'/_blob/'+v:'';
-const avatar=(p,extra='')=>`<span class="av ${/^(float|spin|pulse|wiggle|bounce|glow|rainbow)$/.test(p.anim)?'an-'+p.anim:''} ${p.speed==='slow'?'as-slow':p.speed==='fast'?'as-fast':''}" ${extra}>${imgSrc(p.img)?`<img alt="" src="${imgSrc(p.img)}">`:esc(p.av||'🙂')}</span>`;
+const num=(v,d,a,b)=>Math.min(b,Math.max(a,v===undefined||v===''||isNaN(v)?d:+v));
+const animVars=p=>`--ax:${num(p.ax,0,-10,10)}px;--ay:${num(p.ay,-4,-10,10)}px;--ar:${num(p.ar,0,-360,360)}deg;--az:${num(p.az,110,70,130)/100};--ag:${col(p.ag,'#ff4f8b')};--as:${num(p.ad,2,.4,6)}s;`;
+const withVars=(p,extra)=>p.anim!=='custom'?extra:extra.includes('style="')?extra.replace('style="','style="'+animVars(p)):extra+` style="${animVars(p)}"`;
+const avatar=(p,extra='')=>`<span class="av ${/^(float|spin|pulse|wiggle|bounce|glow|rainbow|custom)$/.test(p.anim)?'an-'+p.anim:''} ${p.speed==='slow'?'as-slow':p.speed==='fast'?'as-fast':''}" ${withVars(p,extra)}>${imgSrc(p.img)?`<img alt="" src="${imgSrc(p.img)}">`:esc(p.av||'🙂')}</span>`;
 const online=id=>id===uid||peers.some(p=>p.by===id);
 
 /* ---------- rendering ---------- */
@@ -436,7 +439,7 @@ const field=(k,l,v,max=40)=>row(l,`<input type="text" data-d="${k}" value="${esc
 const colorField=(k,l,v)=>row(l,`<input type="color" data-d="${k}" value="${col(v,'#ff4f8b')}" aria-label="${l}">`);
 function profileUI(keep){
  if(!keep)draft={...profile};
- modal('Your profile',`<div class="pane"><div style="height:70px;border-radius:14px;background:${col(draft.banner,'#6b2a8f')}"></div><div style="margin:-24px 0 0 14px;width:38px;transform:scale(1.5)">${avatar(draft)}</div>
+ modal('Your profile',`<div class="pane"><div style="height:120px;flex:none;border-radius:14px;background:${col(draft.banner,'#6b2a8f')}"></div><div style="margin:-24px 0 0 14px;width:38px;transform:scale(1.5)">${avatar(draft)}</div>
  ${field('name','Display name',draft.name,32)}${field('av','Avatar emoji',draft.av,8)}${row('Profile picture','<span><button class="btn p" data-a="avup">📷 Upload picture</button> <button class="btn" data-a="avclear">Use emoji</button></span>')}
  ${field('pron','Pronouns',draft.pron,24)}${field('custom','Custom status',draft.custom,60)}${row('Status',`<select data-d="status">${Object.keys(STATUS).map(s=>`<option ${draft.status===s?'selected':''}>${s}</option>`).join('')}</select>`)}
  ${field('mood','Mood',draft.mood,30)}${field('song','Profile song (title)',draft.song,60)}${field('bio','About me',draft.bio,190)}${field('meet',"Who I'd like to meet",draft.meet,120)}${colorField('c','Name color',draft.c)}${colorField('banner','Banner color',draft.banner)}
@@ -455,7 +458,7 @@ function chanUI(cat,isNew){
 const saveServer=s=>{const{id,isNew,...d}=s;return write(()=>db.set('servers/'+id,{...d,ts:d.ts||Date.now()}))};
 function card(id){
  const p=who(id),top=contacts().filter(i=>i!==id).slice(0,8),info=[['Mood',p.mood],['Status',p.custom],['Pronouns',p.pron],['♫ Song',p.song]].filter(x=>x[1]);
- modal(`★ ${p.name||'My'}'s Profile ★`,`<div class="pane"><div style="height:64px;background:${col(p.banner,'#6b2a8f')}"></div>
+ modal(`★ ${p.name||'My'}'s Profile ★`,`<div class="pane"><div style="height:120px;flex:none;background:${col(p.banner,'#6b2a8f')}"></div>
  <div style="margin:-30px 0 8px 12px">${avatar(p,'style="width:96px;height:96px;font-size:48px"')}</div><h2 style="color:${col(p.c,'inherit')}">${esc(p.name)}</h2>
  ${info.length?`<table class="info">${info.map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('')}</table>`:''}
  <div class="sect">About me</div><p>${esc(p.bio)||'Nothing here yet.'}</p><div class="sect">Who I'd like to meet</div><p>${esc(p.meet)||'Everyone!!'}</p>
@@ -590,11 +593,13 @@ addEventListener('DOMContentLoaded',async()=>{
 </script>
 <style>
 .ce{height:1.6em;vertical-align:-.4em}
-.ban{width:100%;height:110px;object-fit:cover;border-radius:10px;flex:none}
-#sbanner{height:80px;border-radius:0}
+.ban{width:100%;height:140px;object-fit:cover;border-radius:10px;flex:none}
+#sbanner{height:110px;border-radius:0}
 .role{font-size:.68em;font-weight:700;border:1px solid;border-radius:99px;padding:0 6px;margin:0 4px;white-space:nowrap}
 .gifs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.gifs img{width:100%;height:90px;object-fit:cover;border-radius:8px}
 .an-float{animation:afl var(--as,2s) ease-in-out infinite}.an-spin{animation:asp var(--as,2s) linear infinite}.an-pulse{animation:apu var(--as,2s) ease-in-out infinite}.an-wiggle{animation:awi var(--as,2s) ease-in-out infinite}.an-bounce{animation:abo var(--as,2s) infinite}.an-glow{animation:agl var(--as,2s) ease-in-out infinite}.an-rainbow{animation:agl var(--as,2s) infinite,ahu var(--as,2s) linear infinite}
+.an-custom{animation:acu var(--as,2s) ease-in-out infinite}@keyframes acu{50%{transform:translate(var(--ax),var(--ay)) rotate(var(--ar)) scale(var(--az));box-shadow:0 0 12px 3px var(--ag)}}
+.ntag{font-size:.68em;font-weight:700;color:#fff;border-radius:5px;padding:1px 5px;margin:0 4px;white-space:nowrap;text-shadow:0 1px 2px #0009}
 .as-slow{--as:4s}.as-fast{--as:.8s}
 @keyframes afl{50%{transform:translateY(-4px)}}@keyframes asp{to{transform:rotate(360deg)}}@keyframes apu{50%{transform:scale(1.12)}}@keyframes awi{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}@keyframes abo{40%{transform:translateY(-7px)}60%{transform:none}}@keyframes agl{50%{box-shadow:0 0 14px 4px var(--accent)}}@keyframes ahu{to{filter:hue-rotate(360deg)}}
 </style>
@@ -672,13 +677,28 @@ const msg0=renderMsgs;renderMsgs=()=>{msg0();document.querySelectorAll('#msgs .m
 const banner=p=>{const b=imgSrc(p.bannerImg);if(b)dlg.querySelector('.pane').firstElementChild.outerHTML=`<img class="ban" alt="" src="${b}">`};
 const sel=(k,l,o)=>row(l,`<select data-d="${k}">${o.map(v=>`<option ${draft[k]===v?'selected':''}>${v}</option>`).join('')}</select>`);
 const prof0=profileUI;profileUI=k=>{prof0(k);banner(draft);dlg.querySelector('.pane').lastElementChild.insertAdjacentHTML('beforebegin',
- row('Banner picture or GIF',`<span>${btn('pban','Upload banner')} ${btn('pbanx','Remove')}</span>`)+sel('anim','Picture animation',['none','float','spin','pulse','wiggle','bounce','glow','rainbow'])+sel('speed','Animation speed',['normal','slow','fast'])+sel('fx','Profile effect',['none','sparkles','hearts','snow'])+sel('tfx','Typing effect',['none','wave','bounce','rainbow','blink'])+field('typing','Your typing phrases, split with |',draft.typing||'',200)+'<p>Example: is cooking up a reply | is typing furiously</p>')};
+ row('Banner picture or GIF',`<span>${btn('pban','Upload banner')} ${btn('pbanx','Remove')}</span>`)+sel('anim','Picture animation',['none','float','spin','pulse','wiggle','bounce','glow','rainbow','custom'])+sel('speed','Animation speed',['normal','slow','fast'])+sel('fx','Profile effect',['none','sparkles','hearts','snow'])+sel('tfx','Typing effect',['none','wave','bounce','rainbow','blink'])+field('typing','Your typing phrases, split with |',draft.typing||'',200)+'<p>Example: is cooking up a reply | is typing furiously</p>')};
 A.pban=()=>pic(900,r=>{draft.bannerImg=r;profileUI(true)});A.pbanx=()=>{draft.bannerImg='';profileUI(true)};
 A.avup=()=>pic(128,r=>{draft.img=r;profileUI(true)});
 const card0=card;card=A.card=id=>{card0(id);banner(who(id));const h=dlg.querySelector('h2')?.parentElement;if(h){h.style.position='relative';h.style.overflow='hidden';h.insertAdjacentHTML('beforeend',effect(who(id)))}};
 window.effect=p=>{const e={sparkles:'✨',hearts:'💖',snow:'❄️'}[p.fx];return e?[5,25,45,65,85].map((x,i)=>`<i class="fx" style="left:${x}%;animation-delay:-${i*.7}s">${e}</i>`).join(''):''};
 const phrase=p=>{const l=String(p.typing||'').split('|').map(x=>x.trim()).filter(Boolean);return l.length?l[Math.floor(Date.now()/8000)%l.length]:'is typing…'};
 renderTyping=()=>{$('#typing').textContent=peers.filter(p=>!p.sameTab&&p.presence.ty===mpath()).map(p=>who(p.by).name+' '+phrase(who(p.by))).join(' · ')};
+
+/* build-your-own picture animation */
+const slider=(k,l,d,a,b,st=1)=>row(l,`<input type="range" data-d="${k}" min="${a}" max="${b}" step="${st}" value="${num(draft[k],d,a,b)}" aria-label="${l}">`);
+const preview=()=>{const el=dlg.querySelector('.pane .av');if(el)el.outerHTML=avatar(draft)};
+const prof1=profileUI;profileUI=k=>{prof1(k);const sp=dlg.querySelector('[data-d=speed]').closest('.row');
+ sp.insertAdjacentHTML('afterend',`<div id="cust">${slider('ax','Move sideways',0,-10,10)}${slider('ay','Move up or down',-4,-10,10)}${slider('ar','Turn',0,-360,360,5)}${slider('az','Grow or shrink (%)',110,70,130)}${slider('ad','Seconds per loop',2,.4,6,.2)}${colorField('ag','Glow color',draft.ag||'#ff4f8b')}</div>`);
+ const sync=()=>{const c=draft.anim==='custom';$('#cust').hidden=!c;sp.hidden=c};sync();
+ $('#cust').oninput=$('#cust').onchange=()=>setTimeout(preview);dlg.querySelector('[data-d=anim]').addEventListener('change',()=>setTimeout(()=>{sync();preview()}))};
+
+/* server nametags */
+const srv1=serverUI;serverUI=isNew=>{srv1(isNew);const x=$('#sx');if(!x||x.previousElementSibling?.id==='ntg')return;
+ x.insertAdjacentHTML('beforebegin',`<div id="ntg"><div class="sect">Nametag</div>${field('ntag','Tag shown beside names (up to 6)',draft.ntag||'',6)}${colorField('ntagc','Tag color',draft.ntagc||'#6c7bff')}</div>`)};
+const nametag=el=>{const s=server(),t=String(s.ntag||'').trim();if(t&&el)el.insertAdjacentHTML('afterend',`<span class="ntag" style="background:${col(s.ntagc,'#6c7bff')}">${esc(t)}</span>`)};
+const mem1=renderMembers;renderMembers=()=>{mem1();document.querySelectorAll('#members .mem b').forEach(nametag)};
+const msg1=renderMsgs;renderMsgs=()=>{msg1();document.querySelectorAll('#msgs .msg .name').forEach(nametag)};
 
 /* your own fonts and sounds (only on this device) */
 const fonts=()=>ls.get('jam.fonts',[]),snd=()=>ls.get('jam.snd',{});
