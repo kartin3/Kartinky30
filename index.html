@@ -274,7 +274,7 @@ function cloudDB(db){
    return q.onSnapshot(s=>cb(s.docs.map(d=>({...d.data(),id:d.id})).reverse()),e=>toast('Lost connection to chat ('+e.code+'). Reload the page.'))},
   set:(p,d)=>db.doc(p).set(d),update:(p,d)=>db.doc(p).update(d),del:p=>db.doc(p).delete()};
 }
-async function write(fn){try{await fn();return true}catch(e){toast(e.code==='quota_exceeded'?'Storage is full. Delete some old messages.':'Could not save. You may only have view access.');return false}}
+async function write(fn){try{await fn();return true}catch(e){toast(/jam_usernames|duplicate/.test(e.message)?'That username is taken. Pick another in your profile.':'Could not save: '+e.message);return false}}
 
 /* ---------- state ---------- */
 const LOUNGE={id:'lounge',name:'Jam Lounge',icon:'🍓',color:'#ff4f8b',ts:1,channels:[
@@ -296,7 +296,7 @@ const server=()=>cur.s==='@'?home():servers.find(s=>s.id===cur.s)||servers[0];
 const chan=()=>{const s=server();return s.channels?.find(c=>c.id===cur.c)||s.channels?.[0]||{id:'none',name:'none'}};
 const mpath=()=>cur.s==='@'?`rooms/${chan().id}/msgs`:`rooms/${server().id}-${chan().id}/msgs`;
 const who=id=>id===uid?profile:(members[id]||{name:nameOf(id)||'Someone',av:'👤'});
-const imgSrc=v=>typeof v!=='string'?'':/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/]+=*$/.test(v)?v:/^[\w-]{6,100}$/.test(v)?'/_blob/'+v:'';
+const imgSrc=v=>typeof v!=='string'?'':/^https:\/\/(media\d*|i)\.giphy\.com\/[\w\-.\/?=&%~+]+$/.test(v)?v:/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/]+=*$/.test(v)?v:/^[\w-]{6,100}$/.test(v)?'/_blob/'+v:'';
 const avatar=(p,extra='')=>`<span class="av ${/^(float|spin|pulse|wiggle|bounce|glow|rainbow)$/.test(p.anim)?'an-'+p.anim:''} ${p.speed==='slow'?'as-slow':p.speed==='fast'?'as-fast':''}" ${extra}>${imgSrc(p.img)?`<img alt="" src="${imgSrc(p.img)}">`:esc(p.av||'🙂')}</span>`;
 const online=id=>id===uid||peers.some(p=>p.by===id);
 
@@ -709,18 +709,18 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let entered=false,recovering=location.hash.includes('type=recovery');
 function authUI(mode='in'){
  const f=screen(`<p>${{in:'Log in',up:'Create your account',forgot:'Reset your password',new:'Choose a new password'}[mode]}</p>
- ${mode!=='new'?'<label>Email<input type="email" name="email" autocomplete="email" required></label>':''}
- ${mode!=='forgot'?`<label>Password<input type="password" name="pw" minlength="8" autocomplete="${mode==='in'?'current-password':'new-password'}" required></label>`:''}
+ ${mode!=='new'?'<label>Email<input type="email" name="email" id="email" autocomplete="username" required></label>':''}
+ ${mode!=='forgot'?`<label>Password<input type="password" name="password" id="password" minlength="8" autocomplete="${mode==='in'?'current-password':'new-password'}" required></label>`:''}
  <button class="btn p">${{in:'Log in',up:'Sign up',forgot:'Email me a reset link',new:'Save password'}[mode]}</button>
  ${mode==='in'?'<button type="button" class="btn" data-m="up">New here? Sign up</button><button type="button" class="btn" data-m="forgot">Forgot password?</button>':mode!=='new'?'<button type="button" class="btn" data-m="in">Back to log in</button>':''}`);
  f.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>authUI(b.dataset.m));
- f.onsubmit=async e=>{e.preventDefault();const email=f.email?.value.trim(),password=f.pw?.value,to=location.origin+location.pathname,say=t=>$('#serr').textContent=t;
+ f.onsubmit=async e=>{e.preventDefault();const email=f.email?.value.trim(),password=f.password?.value,to=location.origin+location.pathname,say=t=>$('#serr').textContent=t;
   say('Working…');
   const{data,error}=mode==='in'?await sb.auth.signInWithPassword({email,password}):mode==='up'?await sb.auth.signUp({email,password,options:{emailRedirectTo:to}}):mode==='forgot'?await sb.auth.resetPasswordForEmail(email,{redirectTo:to}):await sb.auth.updateUser({password});
   if(error)return say(error.message);
   if(mode==='up'&&!data.session)return say('Check your email to confirm, then log in.');
   if(mode==='forgot')return say('If that email has an account, a reset link is on its way.');
-  if(mode==='new')recovering=false;
+  if(mode==='new')recovering=false;else savePw(email,password);
   enter(data.user);
  };
 }
@@ -744,6 +744,7 @@ async function enter(user){
  ch.on('presence',{event:'sync'},()=>{peers=Object.entries(ch.presenceState()).filter(([k])=>k!==uid).map(([k,v])=>({by:k,kind:'viewer',presence:v[v.length-1]}));renderSide();renderMembers();renderTyping()}).subscribe(s=>s==='SUBSCRIBED'&&ch.track(state));
  room={presence:async p=>{Object.assign(state,p);const j=JSON.stringify(state);if(j!==last){last=j;await ch.track(state)}}};
  start(makeDB(),uid);
+ JamExtras(sb);
  if(!profile.name)signupUI(saveProfile);
 }
 window.can=(p,s=server())=>s.id!=='@'&&s.id!=='lounge'&&(s.owner===uid||!!s.roles?.find(r=>r.id===s.userRoles?.[uid])?.[p]);
@@ -754,6 +755,110 @@ A.friends=()=>modal('Add friends','<div class="pane"><p>Send your friends this w
 sb.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY'){recovering=true;setTimeout(()=>authUI('new'))}});
 sb.auth.getSession().then(({data})=>recovering?authUI('new'):data.session?enter(data.session.user):authUI());
 };
+</script>
+<style>
+.un{color:var(--muted);font-size:.75em;font-weight:400;margin-right:6px}
+.dots::after{content:'•••';letter-spacing:2px;animation:blink 1s steps(2) infinite}
+.gifs img{cursor:pointer}
+#callbox{position:fixed;right:12px;bottom:80px;z-index:40;width:min(360px,calc(100vw - 24px));padding:12px;background:var(--panel);text-align:center;display:flex;flex-direction:column;gap:8px}
+#callbox video{width:100%;border-radius:10px;background:#000}#callbox #lv{width:110px;align-self:flex-end}
+#callbox.audio video{height:1px;opacity:0}
+</style>
+<script>
+/* ===== PASTE YOUR GIPHY API KEY HERE (developers.giphy.com) ===== */
+const GIPHY_KEY='kZmXyABbGFhIU1w9WebbovILzgnyH7Vb';
+/* ================================================================ */
+window.JamExtras=function(sb){
+'use strict';
+/* usernames */
+const tag=id=>{const u=who(id).user;return u?`<span class="un">@${esc(u)}</span>`:''};
+const msgs0=renderMsgs;renderMsgs=()=>{msgs0();document.querySelectorAll('#msgs .msg').forEach(e=>{const m=msgs.find(x=>x.id===e.dataset.m);if(m)e.querySelector('.name')?.insertAdjacentHTML('afterend',tag(m.u))})};
+const mem0=renderMembers;renderMembers=()=>{mem0();document.querySelectorAll('#members .mem').forEach(e=>e.querySelector('b').insertAdjacentHTML('afterend',' '+tag(e.dataset.id)))};
+const card0=A.card;card=A.card=id=>{card0(id);dlg.querySelector('h2')?.insertAdjacentHTML('afterend',tag(id))};
+const side0=renderSide;renderSide=()=>{side0();if(profile.user)$('#me .who div')?.insertAdjacentHTML('beforeend',' '+tag(uid));$('#me').insertAdjacentHTML('beforeend','<button class="ic" data-a="account" title="Change password" aria-label="Change password">🔑</button>')};
+const prof0=profileUI;profileUI=k=>{prof0(k);dlg.querySelector('.pane [data-d=name]').closest('.row').insertAdjacentHTML('afterend',field('user','Username',draft.user||'',20))};
+const save0=A.saveme;A.saveme=()=>{draft.user=String(draft.user||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,20}$/.test(draft.user))return toast('Username needs 3 to 20 letters, numbers or _');save0()};
+
+/* friends */
+let friends=[];
+const other=f=>f.members.find(i=>i!==uid);
+const incoming=()=>friends.filter(f=>f.status==='pending'&&f.to===uid);
+contacts=()=>friends.filter(f=>f.status==='accepted').map(other);
+const b=(a,id,l)=>`<button type="button" class="btn" data-a="${a}" data-id="${esc(id)}">${l}</button>`;
+const friendsUI=()=>modal('Friends',`<div class="pane" id="fpane"><form id="fform" class="row"><input type="text" id="fname" placeholder="username" aria-label="Friend's username" autocomplete="off"><button class="btn p">Send request</button></form><p>Your username: <b>${esc(profile.user||'set one in your profile')}</b></p>
+ ${friends.map(f=>{const id=other(f);return`<div class="row"><span>${esc(who(id).name)} ${tag(id)}</span><span>${f.status==='accepted'?b('dm',id,'Message')+' '+b('unfriend',id,'Remove'):f.to===uid?b('accept',id,'Accept')+' '+b('unfriend',id,'Decline'):'Sent '+b('unfriend',id,'Cancel')}</span></div>`}).join('')}</div>`);
+const friend=async(id,op)=>{const{error}=await sb.rpc('jam_friend',{other:id,op});if(error)return toast('Friends error: '+error.message);await load();toast(op==='add'?'Done':'Removed')};
+const load=async()=>{const{data,error}=await sb.from('docs').select('data').eq('parent','friends');if(error)return;friends=data.map(r=>r.data);resync();renderMembers();if($('#fpane'))friendsUI()};
+A.friends=friendsUI;A.accept=id=>friend(id,'add');A.unfriend=id=>friend(id,'remove');
+document.addEventListener('submit',async e=>{if(e.target.id!=='fform')return;const n=$('#fname').value.trim().replace(/^@/,'').toLowerCase();if(!n)return;
+ const{data}=await sb.from('docs').select('path').like('path','members/%').eq('data->>user',n).limit(1);
+ const id=data?.[0]?.path.split('/')[1];if(!id)return toast('No one has that username');if(id===uid)return toast('That is you');friend(id,'add')});
+db.watch('friends',500,()=>load());
+const rail0=renderRail;renderRail=()=>{rail0();const n=incoming().length;$('#rail').insertAdjacentHTML('afterbegin',`<button class="srv" data-a="friends" title="Friends" aria-label="Friends">👥${n?`<span class="badge">${n}</span>`:''}</button>`)};
+
+/* typing indicator */
+const typing={};let sent=0;
+const tc=sb.channel('typing').on('broadcast',{event:'t'},({payload:p})=>{if(p.u===uid)return;clearTimeout(typing[p.u]?.h);if(!p.r){delete typing[p.u]}else typing[p.u]={r:p.r,h:setTimeout(()=>{delete typing[p.u];renderTyping()},4000)};renderTyping()}).subscribe();
+const tell=r=>tc.send({type:'broadcast',event:'t',payload:{u:uid,r}});
+$('#input').addEventListener('input',e=>{if(!e.target.value){sent=0;tell(null)}else if(Date.now()-sent>2000){sent=Date.now();tell(mpath())}});
+const send0=send;send=A.send=()=>{sent=0;tell(null);return send0()};
+$('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&S.enter){sent=0;tell(null)}});
+renderTyping=()=>{const l=Object.entries(typing).filter(([,t])=>t.r===mpath()).map(([u])=>{const p=String(who(u).typing||'').split('|')[0].trim();return esc(who(u).name+' '+(p||'is typing'))});$('#typing').innerHTML=l.length?l.join(', ')+' <span class="dots"></span>':''};
+const open0=openChannel;openChannel=()=>{open0();renderTyping()};
+
+/* GIPHY */
+let timer;
+const gifLoad=async q=>{const box=$('#gres');if(!box)return;if(GIPHY_KEY.startsWith('PASTE'))return box.textContent='Add your GIPHY key in index.html to search.';
+ try{const r=await fetch(`https://api.giphy.com/v1/gifs/${q?'search':'trending'}?api_key=${GIPHY_KEY}&limit=18&rating=pg-13&q=${encodeURIComponent(q)}`);if(!r.ok)throw 0;const{data}=await r.json();
+ box.innerHTML=data.map(g=>{const u=imgSrc(g.images.fixed_height.url);return u?`<img alt="${esc(g.title)}" src="${esc(u)}" data-a="giphy" data-id="${esc(u)}" tabindex="0">`:''}).join('')||'No GIFs found'}catch{box.textContent='GIPHY did not answer. Check the key or try later.'}};
+const upload=A.gif;
+A.gif=()=>{modal('GIFs',`<div class="pane"><input type="text" id="gq" placeholder="Search GIPHY" aria-label="Search GIPHY"> <button class="btn" data-a="myg">My uploads</button><div class="gifs" id="gres">Loading…</div><p><small>Powered by GIPHY</small></p></div>`);gifLoad('')};
+A.myg=()=>upload();A.giphy=u=>{dlg.close();att=u;send()};
+document.addEventListener('input',e=>{if(e.target.id==='gq'){clearTimeout(timer);timer=setTimeout(()=>gifLoad(e.target.value.trim()),500)}});
+
+/* change password */
+A.account=async()=>{const{data}=await sb.auth.getUser();modal('Change password',`<form class="pane" id="pwform"><input type="email" name="username" autocomplete="username" value="${esc(data.user?.email)}" readonly aria-label="Email"><p><input type="password" name="password" autocomplete="new-password" minlength="8" required placeholder="New password" aria-label="New password" class="f"></p><button class="btn p">Save new password</button></form>`)};
+document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='pwform')return;const email=f.username.value,password=f.password.value;const{error}=await sb.auth.updateUser({password});if(error)return toast(error.message);savePw(email,password);dlg.close();toast('Password changed')});
+
+/* one-to-one voice and video calls */
+let call=null;
+const signal=async(to,m)=>{const c=sb.channel('call-'+to);await c.send({type:'broadcast',event:'sig',payload:{...m,from:uid}});sb.removeChannel(c)};
+const box=(id,status,buttons,video)=>{let el=$('#callbox');if(!el){el=document.createElement('div');el.id='callbox';el.className='panel';el.innerHTML='<b></b><span id="cst"></span><video id="rv" autoplay playsinline></video><video id="lv" autoplay playsinline muted></video><div id="cbt"></div>';document.body.append(el)}
+ el.classList.toggle('audio',!video);el.querySelector('b').textContent=who(id).name;$('#cst').textContent=status;$('#cbt').innerHTML=buttons};
+const live=v=>b('callmute','','Mute')+' '+(v?b('callcam','','Camera off')+' ':'')+b('callend','','Hang up');
+const end=(notify=true)=>{if(!call)return;if(notify)signal(call.peer,{t:'end',id:call.id});clearInterval(call.ring);clearTimeout(call.wait);call.stream?.getTracks().forEach(t=>t.stop());call.pc?.close();call=null;$('#callbox')?.remove()};
+async function connect(c){
+ c.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.video});
+ if(call!==c){c.stream.getTracks().forEach(t=>t.stop());throw 0}
+ c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+ c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
+ c.pc.ontrack=e=>{$('#rv').srcObject=e.streams[0]};
+ c.pc.onconnectionstatechange=()=>{const s=c.pc.connectionState;if(s==='connected')$('#cst').textContent='Connected';if(s==='failed'){toast('The call could not connect on this network');end()}};
+}
+const describe=async(pc,d)=>{await pc.setLocalDescription(d);await new Promise(r=>{if(pc.iceGatheringState==='complete')return r();pc.addEventListener('icegatheringstatechange',()=>pc.iceGatheringState==='complete'&&r());setTimeout(r,3000)});return pc.localDescription.toJSON()};
+const fail=c=>e=>{if(call!==c)return;toast(e?.name==='NotAllowedError'?'Allow the microphone or camera to call':'Could not start the call');end()};
+async function start_(video){
+ const id=chan().person;if(!id||!contacts().includes(id))return toast('Open a friend’s direct message to call them');
+ if(call)return toast('You are already in a call');
+ const c=call={peer:id,video,id:rid()};box(id,'Calling…',live(video),video);
+ try{await connect(c);$('#lv').srcObject=c.stream;const sdp=await describe(c.pc,await c.pc.createOffer());if(call!==c)return;await signal(id,{t:'offer',sdp,video,id:c.id});c.wait=setTimeout(()=>{if(call===c){toast('No answer');end()}},40000)}catch(e){fail(c)(e)}
+}
+A.vcall=()=>start_(false);A.vidcall=()=>start_(true);
+A.callans=async()=>{const c=call;if(!c)return;clearInterval(c.ring);clearTimeout(c.wait);box(c.peer,'Connecting…',live(c.video),c.video);
+ try{await connect(c);$('#lv').srcObject=c.stream;await c.pc.setRemoteDescription(c.offer);const sdp=await describe(c.pc,await c.pc.createAnswer());if(call===c)signal(c.peer,{t:'answer',sdp,id:c.id})}catch(e){fail(c)(e)}};
+A.callend=()=>end();
+const flip=(kind,el,off,on)=>{const t=call?.stream?.getTracks().find(x=>x.kind===kind);if(t){t.enabled=!t.enabled;el.textContent=t.enabled?off:on}};
+A.callmute=(_,el)=>flip('audio',el,'Mute','Unmute');A.callcam=(_,el)=>flip('video',el,'Camera off','Camera on');
+sb.channel('call-'+uid).on('broadcast',{event:'sig'},({payload:m})=>{
+ if(m.t==='offer'){if(!contacts().includes(m.from))return;if(call)return signal(m.from,{t:'end',id:m.id});
+  const c=call={peer:m.from,id:m.id,video:!!m.video,offer:m.sdp};box(m.from,m.video?'Incoming video call':'Incoming voice call',b('callans','','Answer')+' '+b('callend','','Decline'),c.video);beep('recv');c.ring=setInterval(()=>beep('recv'),1500);c.wait=setTimeout(()=>{if(call===c)end(false)},40000)}
+ else if(call&&m.from===call.peer&&m.id===call.id){if(m.t==='end'){toast('Call ended');end(false)}else if(m.t==='answer'){clearTimeout(call.wait);call.pc?.setRemoteDescription(m.sdp).catch(fail(call))}}
+}).subscribe();
+addEventListener('pagehide',()=>end());
+renderAll();
+};
+/* lets the browser offer to save the password */
+window.savePw=(id,password)=>{if(window.PasswordCredential)navigator.credentials.store(new PasswordCredential({id,password})).catch(()=>{})};
 </script>
 </body>
 </html>
